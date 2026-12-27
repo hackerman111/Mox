@@ -60,6 +60,15 @@ pub fn lock(path: &Path) -> Result<File, String> {
         .truncate(false)
         .open(path)
         .map_err(|e| e.to_string())?;
+    for _ in 0..20 {
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(std::fs::TryLockError::WouldBlock) => {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            Err(e) => return Err(format!("State operation already running: {e}")),
+        }
+    }
     file.try_lock()
         .map_err(|e| format!("State operation already running: {e}"))?;
     Ok(file)

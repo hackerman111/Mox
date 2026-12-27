@@ -215,6 +215,14 @@ pub fn restore(socket: Option<&str>, path: &Path, commands: bool) -> Result<(), 
     restore::apply(socket, &read(path)?, commands)
 }
 pub fn autosave(socket: Option<&str>, path: &Path, interval: u64) -> Result<(), String> {
+    // Wait until cold-start autorestore completes before overwriting the snapshot.
+    if execute_tmux(socket, &["show-option", "-gqv", "@mox_autorestore"]).unwrap_or_default()
+        == "on"
+        && execute_tmux(socket, &["show-option", "-gqv", "@mox_restore_done"]).unwrap_or_default()
+            != "1"
+    {
+        return Ok(());
+    }
     if path
         .metadata()
         .ok()

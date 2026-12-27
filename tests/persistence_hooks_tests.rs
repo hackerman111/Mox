@@ -176,3 +176,65 @@ fn autosave_respects_snapshot_mtime_and_autorestore_is_idempotent() {
         "1"
     );
 }
+
+#[test]
+fn autosave_waits_for_autorestore_before_overwriting_snapshot() {
+    let dirs = TestDir::new();
+    let home = dirs.0.join("home");
+    let cwd = dirs.child("cwd");
+    let source = TmuxServer::new(&cwd, "guard-src");
+    let target = TmuxServer::new(&cwd, "guard-dst");
+    let snapshot_path = dirs.0.join("guard-snapshot.json");
+
+    source.run(&[
+        "new-session",
+        "-d",
+        "-s",
+        "saved-work",
+        "-c",
+        cwd.to_str().expect("UTF-8 cwd"),
+    ]);
+    assert_success(
+        run_persist(&source.0, &home, &snapshot_path, "save"),
+        "save",
+    );
+    let original = fs::read_to_string(&snapshot_path).expect("read original snapshot");
+
+    // Simulate a cold start where autorestore is enabled but has not yet completed.
+    target.run(&["set-option", "-g", "@mox_autorestore", "on"]);
+    let output = Command::new(env!("CARGO_BIN_EXE_mox"))
+        .env("HOME", &home)
+        .args([
+            "persist",
+            "autosave",
+            "--socket",
+            &target.0,
+            "--path",
+            snapshot_path.to_str().expect("UTF-8 path"),
+            "--interval",
+            "0",
+        ])
+        .output()
+        .expect("run autosave");
+    assert_success(output, "autosave guarded");
+    assert_eq!(
+        fs::read_to_string(&snapshot_path).expect("snapshot preserved"),
+        original,
+        "autosave must not overwrite snapshot before autorestore completes"
+    );
+
+    assert_success(
+        run_persist(&target.0, &home, &snapshot_path, "autorestore"),
+        "autorestore",
+    );
+    assert!(
+        target
+            .run(&["list-sessions", "-F", "#{session_name}"])
+            .lines()
+            .any(|name| name == "saved-work")
+    );
+    assert_eq!(
+        target.run(&["show-option", "-gqv", "@mox_restore_done"]),
+        "1"
+    );
+}

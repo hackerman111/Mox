@@ -148,6 +148,23 @@ struct WindowView(u32, String, String, bool, bool, Vec<PaneView>);
 struct SessionView(String, Vec<WindowView>);
 
 fn normalize_layout(layout: &str) -> String {
+    if layout.trim_start().starts_with('{') {
+        fn strip_pane_ids(node: &mut serde_json::Value) {
+            if let Some(obj) = node.as_object_mut() {
+                if obj.get("t").and_then(serde_json::Value::as_str) == Some("p") {
+                    obj.insert("I".into(), serde_json::Value::String("pane".into()));
+                }
+                if let Some(children) = obj.get_mut("c").and_then(serde_json::Value::as_array_mut) {
+                    for child in children {
+                        strip_pane_ids(child);
+                    }
+                }
+            }
+        }
+        let mut value: serde_json::Value = serde_json::from_str(layout).expect("valid JSON layout");
+        strip_pane_ids(value.get_mut("L").expect("JSON layout root L"));
+        return serde_json::to_string(&value).expect("serialize normalized layout");
+    }
     fn number(input: &str, offset: &mut usize) -> String {
         let start = *offset;
         while input
