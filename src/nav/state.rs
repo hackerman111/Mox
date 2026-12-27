@@ -1,7 +1,7 @@
 //! Navigator application state and tree manipulation.
 
 use super::fuzzy::filter_sessions;
-use super::model::{SessionInfo, TreeItem, visible_tree};
+use super::model::{NavView, SessionInfo, TreeItem, visible_items_for_view};
 use crate::ui::picker::PickerState;
 
 #[derive(Debug)]
@@ -17,6 +17,7 @@ pub enum CollapseTarget {
 pub struct NavigatorApp {
     pub sessions: Vec<SessionInfo>,
     pub picker: PickerState,
+    pub view: NavView,
     pub in_search_mode: bool,
     pub show_preview: bool,
     pub pending_g: bool,
@@ -24,15 +25,22 @@ pub struct NavigatorApp {
     pub confirm_action: Option<(String, String)>,
     pub rename_target: Option<(String, String)>,
     pub rename_buffer: String,
+    pub new_session_prompt: bool,
+    pub status_message: Option<String>,
     pub cached_preview_pane: String,
     pub cached_preview_lines: Vec<String>,
 }
 
 impl NavigatorApp {
     pub fn new(sessions: Vec<SessionInfo>) -> Self {
+        Self::with_view(sessions, NavView::All)
+    }
+
+    pub fn with_view(sessions: Vec<SessionInfo>, view: NavView) -> Self {
         Self {
             sessions,
             picker: PickerState::default(),
+            view,
             in_search_mode: false,
             show_preview: true,
             pending_g: false,
@@ -40,6 +48,8 @@ impl NavigatorApp {
             confirm_action: None,
             rename_target: None,
             rename_buffer: String::new(),
+            new_session_prompt: false,
+            status_message: None,
             cached_preview_pane: String::new(),
             cached_preview_lines: Vec::new(),
         }
@@ -51,13 +61,47 @@ impl NavigatorApp {
     }
 
     pub fn visible_items(&self) -> Vec<TreeItem<'_>> {
-        visible_tree(&self.sessions, &self.picker.query)
+        visible_items_for_view(&self.sessions, &self.picker.query, self.view)
+    }
+
+    pub fn set_view(&mut self, view: NavView) {
+        if self.view != view {
+            self.view = view;
+            self.picker.selected = 0;
+            self.picker.offset = 0;
+            self.cached_preview_pane.clear();
+            self.cached_preview_lines.clear();
+        }
     }
 
     pub fn set_sessions(&mut self, sessions: Vec<SessionInfo>) {
         self.sessions = sessions;
         self.picker.selected = 0;
         self.picker.offset = 0;
+        self.cached_preview_pane.clear();
+        self.cached_preview_lines.clear();
+    }
+
+    /// Updates sessions while preserving collapsed state and adjusting cursor position.
+    pub fn update_sessions(&mut self, mut new_sessions: Vec<SessionInfo>) {
+        for new_sess in &mut new_sessions {
+            if let Some(old_sess) = self.sessions.iter().find(|s| s.id == new_sess.id) {
+                new_sess.collapsed = old_sess.collapsed;
+                for new_win in &mut new_sess.windows {
+                    if let Some(old_win) = old_sess.windows.iter().find(|w| w.id == new_win.id) {
+                        new_win.collapsed = old_win.collapsed;
+                    }
+                }
+            }
+        }
+        self.sessions = new_sessions;
+        let new_items_len = self.visible_items().len();
+        if new_items_len == 0 {
+            self.picker.selected = 0;
+            self.picker.offset = 0;
+        } else if self.picker.selected >= new_items_len {
+            self.picker.selected = new_items_len - 1;
+        }
         self.cached_preview_pane.clear();
         self.cached_preview_lines.clear();
     }

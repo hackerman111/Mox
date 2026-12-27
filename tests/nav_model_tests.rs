@@ -1,4 +1,6 @@
-use mox::nav::model::{TreeItem, flatten_tree, parse_tmux_snapshot, visible_tree};
+use mox::nav::model::{
+    NavView, TreeItem, flatten_tree, parse_tmux_snapshot, visible_items_for_view, visible_tree,
+};
 
 #[test]
 fn test_parse_tmux_snapshot() {
@@ -96,4 +98,76 @@ fn test_flatten_tree_expansion_and_collapse() {
     let items_collapsed_sess = flatten_tree(&sessions);
     // 1 session = 1 item
     assert_eq!(items_collapsed_sess.len(), 1);
+}
+
+#[test]
+fn test_fast_tree_navigation_jumps() {
+    let raw = "sess1\t$1\t1\t1\t@1\twin1\t1\t%1\t0\t1\tnvim\t/code\tedit\t0\n\
+               sess1\t$1\t1\t1\t@1\twin1\t1\t%2\t1\t0\tzsh\t/code\tzsh\t0\n\
+               sess1\t$1\t1\t2\t@2\twin2\t0\t%3\t0\t1\tzsh\t/code\tzsh\t0\n\
+               sess2\t$2\t0\t1\t@3\twin3\t1\t%4\t0\t1\tcargo\t/srv\tbuild\t0\n";
+    let sessions = parse_tmux_snapshot(raw);
+    let items = flatten_tree(&sessions);
+    assert_eq!(items.len(), 9);
+
+    // Session jump forward:
+    assert_eq!(mox::nav::model::find_next_session(&items, 0), Some(6));
+    assert_eq!(mox::nav::model::find_next_session(&items, 2), Some(6));
+    assert_eq!(mox::nav::model::find_next_session(&items, 6), Some(0));
+
+    // Session jump backward:
+    assert_eq!(mox::nav::model::find_prev_session(&items, 6), Some(0));
+    assert_eq!(mox::nav::model::find_prev_session(&items, 0), Some(6));
+    assert_eq!(mox::nav::model::find_prev_session(&items, 4), Some(0));
+
+    // Window jump forward:
+    assert_eq!(mox::nav::model::find_next_window(&items, 1), Some(4));
+    assert_eq!(mox::nav::model::find_next_window(&items, 2), Some(4));
+    assert_eq!(mox::nav::model::find_next_window(&items, 4), Some(7));
+    assert_eq!(mox::nav::model::find_next_window(&items, 7), Some(1));
+
+    // Window jump backward:
+    assert_eq!(mox::nav::model::find_prev_window(&items, 7), Some(4));
+    assert_eq!(mox::nav::model::find_prev_window(&items, 5), Some(4));
+    assert_eq!(mox::nav::model::find_prev_window(&items, 4), Some(1));
+    assert_eq!(mox::nav::model::find_prev_window(&items, 1), Some(7));
+}
+
+#[test]
+fn test_nav_view_filtering_sessions_and_windows() {
+    let raw = "work\t$1\t1\t1\t@1\teditor\t1\t%1\t0\t1\tnvim\t/code\tmain.rs\t0\n\
+               work\t$1\t1\t2\t@2\tlogs\t0\t%2\t0\t1\ttail\t/var\tlogs\t0\n\
+               ops\t$2\t0\t1\t@3\tserver\t1\t%3\t0\t1\tcargo\t/srv\tbuild\t0\n";
+    let sessions = parse_tmux_snapshot(raw);
+
+    assert_eq!(NavView::parse("all").unwrap(), NavView::All);
+    assert_eq!(NavView::parse("sessions").unwrap(), NavView::Sessions);
+    assert_eq!(NavView::parse("windows").unwrap(), NavView::Windows);
+    assert!(NavView::parse("invalid").is_err());
+
+    let only_sessions = visible_items_for_view(&sessions, "", NavView::Sessions);
+    assert_eq!(only_sessions.len(), 2);
+    assert!(
+        only_sessions
+            .iter()
+            .all(|it| matches!(it, TreeItem::Session(_)))
+    );
+
+    let filtered_sessions = visible_items_for_view(&sessions, "op", NavView::Sessions);
+    assert_eq!(filtered_sessions.len(), 1);
+    assert!(matches!(filtered_sessions[0], TreeItem::Session(s) if s.name == "ops"));
+
+    let only_windows = visible_items_for_view(&sessions, "", NavView::Windows);
+    assert_eq!(only_windows.len(), 3);
+    assert!(
+        only_windows
+            .iter()
+            .all(|it| matches!(it, TreeItem::Window { .. }))
+    );
+
+    let filtered_windows = visible_items_for_view(&sessions, "nvim", NavView::Windows);
+    assert_eq!(filtered_windows.len(), 1);
+    assert!(
+        matches!(filtered_windows[0], TreeItem::Window { window, .. } if window.name == "editor")
+    );
 }

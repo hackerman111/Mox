@@ -1,6 +1,6 @@
 //! Dual-pane tree navigator rendering and formatting.
 
-use super::model::TreeItem;
+use super::model::{NavView, TreeItem};
 use super::state::NavigatorApp;
 use crate::ui::render::{
     PreviewPanel, TreeRow, draw_divider, render_confirm, render_hints, render_preview_panel,
@@ -47,14 +47,39 @@ pub fn render_navigator_with_theme<W: Write>(
     let preview_width = width.saturating_sub(tree_width);
     let content_height = height.saturating_sub(4);
 
-    // 1. Search Bar
+    // 1. Search Bar & View Tabs
     let _ = queue!(out, cursor::MoveTo(0, 0));
     let mode_badge = if app.in_search_mode {
         "[SEARCH]"
     } else {
         "[NORMAL]"
     };
-    let _ = render_prompt(out, mode_badge, &app.picker.query, None, tree_width, theme);
+    let tabs = format!(
+        "{} {} {}",
+        if app.view == NavView::All {
+            "[1:All]"
+        } else {
+            "1:All"
+        },
+        if app.view == NavView::Sessions {
+            "[2:Sess]"
+        } else {
+            "2:Sess"
+        },
+        if app.view == NavView::Windows {
+            "[3:Win]"
+        } else {
+            "3:Win"
+        },
+    );
+    let _ = render_prompt(
+        out,
+        mode_badge,
+        &app.picker.query,
+        Some(&tabs),
+        tree_width,
+        theme,
+    );
 
     // Divider line
     let _ = queue!(out, cursor::MoveTo(0, 1));
@@ -68,7 +93,7 @@ pub fn render_navigator_with_theme<W: Write>(
 
         if item_idx < items.len() {
             let item = &items[item_idx];
-            let parts = tree_row_parts(item, app.picker.query.is_empty(), theme);
+            let parts = tree_row_parts_for_view(item, app.picker.query.is_empty(), app.view, theme);
             let row = TreeRow {
                 depth: parts.depth,
                 is_collapsed: parts.collapsed,
@@ -110,6 +135,15 @@ pub fn render_navigator_with_theme<W: Write>(
     if let Some((prompt, _)) = &app.confirm_action {
         let _ = render_confirm(out, prompt, theme);
         let _ = queue!(out, Clear(ClearType::UntilNewLine));
+    } else if app.new_session_prompt {
+        let prompt_str = format!(" New session: {}_ ", app.rename_buffer);
+        let _ = queue!(
+            out,
+            SetBackgroundColor(theme.accent),
+            SetForegroundColor(theme.bg),
+            Print(truncate_or_pad(&prompt_str, width)),
+            ResetColor
+        );
     } else if let Some((target_type, _)) = &app.rename_target {
         let prompt_str = format!(" Rename {target_type}: {}_ ", app.rename_buffer);
         let _ = queue!(
@@ -119,9 +153,20 @@ pub fn render_navigator_with_theme<W: Write>(
             Print(truncate_or_pad(&prompt_str, width)),
             ResetColor
         );
+    } else if let Some(msg) = &app.status_message {
+        let _ = queue!(
+            out,
+            SetBackgroundColor(theme.bg),
+            SetForegroundColor(theme.success),
+            Print(truncate_or_pad(&format!(" {msg}"), width)),
+            ResetColor
+        );
+    } else if app.in_search_mode {
+        let help_text = "Enter:Switch │ C-x:Kill │ C-n/C-p:Move │ Esc:Clear/Normal";
+        let _ = render_hints(out, help_text, width, theme);
+        let _ = queue!(out, Clear(ClearType::UntilNewLine));
     } else {
-        let help_text =
-            "Enter:Switch │ dd:Kill │ r:Rename │ Tab:Fold │ ?:Preview │ /:Search │ Esc:Exit";
+        let help_text = "Enter/l:Switch │ 1/2/3,f:View │ s/S:Sess │ w/W:Win │ x:Kill │ X:KillOthers │ n:NewSess │ c:NewWin │ r:Rename │ /:Search";
         let _ = render_hints(out, help_text, width, theme);
         let _ = queue!(out, Clear(ClearType::UntilNewLine));
     }
@@ -144,26 +189,49 @@ pub fn tree_row_parts(
     preserve_collapse: bool,
     theme: &Theme,
 ) -> NavTreeRowParts {
+    tree_row_parts_for_view(item, preserve_collapse, NavView::All, theme)
+}
+
+pub fn tree_row_parts_for_view(
+    item: &TreeItem<'_>,
+    preserve_collapse: bool,
+    view: NavView,
+    theme: &Theme,
+) -> NavTreeRowParts {
     match item {
-        TreeItem::Session(session) => NavTreeRowParts {
-            depth: 0,
-            collapsed: Some(preserve_collapse && session.collapsed),
-            icon: Some(("󰍹 ", theme.accent)),
-            label: session.name.clone(),
-            badge: None,
-            active: session.active,
-        },
-        TreeItem::Window { window, .. } => {
+        TreeItem::Session(session) => {
+            let count = session.windows.len();
+            let label = if view == NavView::Sessions || (preserve_collapse && session.collapsed) {
+                format!("{} ({count}w)", session.name)
+            } else {
+                session.name.clone()
+            };
+            NavTreeRowParts {
+                depth: 0,
+                collapsed: (view == NavView::All).then_some(preserve_collapse && session.collapsed),
+                icon: Some(("󰍹 ", theme.accent)),
+                label,
+                badge: None,
+                active: session.active,
+            }
+        }
+        TreeItem::Window { session, window } => {
             let (icon, badge) = if window.is_agent {
                 (("󰚩 ", theme.mode_agent), Some(("[AI]", theme.mode_agent)))
             } else {
                 (("󰖲 ", theme.warning), None)
             };
+            let is_flat = view == NavView::Windows;
+            let label = if is_flat {
+                format!("[{}] {}: {}", session.name, window.index, window.name)
+            } else {
+                format!("{}: {}", window.index, window.name)
+            };
             NavTreeRowParts {
-                depth: 1,
-                collapsed: Some(preserve_collapse && window.collapsed),
+                depth: usize::from(!is_flat),
+                collapsed: (!is_flat).then_some(preserve_collapse && window.collapsed),
                 icon: Some(icon),
-                label: format!("{}: {}", window.index, window.name),
+                label,
                 badge,
                 active: window.active,
             }

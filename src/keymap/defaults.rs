@@ -83,9 +83,38 @@ pub fn build_default_keymap() -> KeyNode {
         KeyNode::new_action("c", "new session", KeyAction::Tmux("new-session".into())),
         KeyNode::new_action("n", "new session", KeyAction::Tmux("new-session".into())),
         KeyNode::new_action(
+            "$",
+            "rename session",
+            KeyAction::Tmux("command-prompt -I \"#S\" \"rename-session -- '%%'\"".into()),
+        ),
+        KeyNode::new_action(
+            "r",
+            "rename session",
+            KeyAction::Tmux("command-prompt -I \"#S\" \"rename-session -- '%%'\"".into()),
+        ),
+        KeyNode::new_action(
             ",",
             "rename session",
-            KeyAction::Tmux("command-prompt -I \"#S\" \"rename-session '%%'\"".into()),
+            KeyAction::Tmux("command-prompt -I \"#S\" \"rename-session -- '%%'\"".into()),
+        ),
+        KeyNode::new_action(
+            "S",
+            "save sessions",
+            KeyAction::Feature(crate::actions::FeatureAction::Save),
+        ),
+        KeyNode::new_action(
+            "R",
+            "restore sessions",
+            KeyAction::Feature(crate::actions::FeatureAction::Restore),
+        ),
+        KeyNode::new_action("x", "kill window", KeyAction::Tmux("kill-window".into())),
+        KeyNode::new_action(
+            "X",
+            "kill other windows",
+            KeyAction::Confirm {
+                prompt: "kill other windows in #S? (y/n)".into(),
+                command: "kill-window -a".into(),
+            },
         ),
         KeyNode::new_action(
             "D",
@@ -200,16 +229,26 @@ pub fn build_default_keymap() -> KeyNode {
         ),
         KeyNode::new_action(
             "X",
-            "kill window",
+            "kill other windows",
             KeyAction::Confirm {
-                prompt: "kill-window #W? (y/n)".into(),
-                command: "kill-window".into(),
+                prompt: "kill other windows in session? (y/n)".into(),
+                command: "kill-window -a".into(),
             },
         ),
         KeyNode::new_action(
             ",",
             "rename window",
             KeyAction::Tmux("command-prompt -I \"#W\" \"rename-window -- '%%'\"".into()),
+        ),
+        KeyNode::new_action(
+            "$",
+            "rename session",
+            KeyAction::Tmux("command-prompt -I \"#S\" \"rename-session -- '%%'\"".into()),
+        ),
+        KeyNode::new_action(
+            "R",
+            "rename session",
+            KeyAction::Tmux("command-prompt -I \"#S\" \"rename-session -- '%%'\"".into()),
         ),
         KeyNode::new_action("o", "last window", KeyAction::Tmux("last-window".into())),
         KeyNode::new_action(
@@ -437,10 +476,10 @@ pub fn build_default_keymap() -> KeyNode {
         ),
         KeyNode::new_action(
             "X",
-            "kill window",
+            "kill other windows",
             KeyAction::Confirm {
-                prompt: "kill-window #W? (y/n)".into(),
-                command: "kill-window".into(),
+                prompt: "kill other windows in session? (y/n)".into(),
+                command: "kill-window -a".into(),
             },
         ),
         // Submodes
@@ -457,6 +496,16 @@ pub fn build_default_keymap() -> KeyNode {
             ":",
             "command prompt",
             KeyAction::Tmux("command-prompt".into()),
+        ),
+        KeyNode::new_action(
+            "$",
+            "rename session",
+            KeyAction::Tmux("command-prompt -I \"#S\" \"rename-session -- '%%'\"".into()),
+        ),
+        KeyNode::new_action(
+            ",",
+            "rename window",
+            KeyAction::Tmux("command-prompt -I \"#W\" \"rename-window -- '%%'\"".into()),
         ),
         KeyNode::new_action("?", "which-key help", KeyAction::WhichKey),
         KeyNode::new_action(
@@ -512,6 +561,93 @@ mod tests {
         assert!(
             goto_c.is_some(),
             "Key 'g c' must be bound to snippets in goto table"
+        );
+    }
+
+    #[test]
+    fn test_keymap_session_rename_and_persist_bindings() {
+        let keymap = build_default_keymap();
+        assert!(
+            keymap
+                .children
+                .iter()
+                .any(|n| n.key == "$" && n.label.contains("rename session"))
+        );
+        assert!(
+            keymap
+                .children
+                .iter()
+                .any(|n| n.key == "," && n.label.contains("rename window"))
+        );
+
+        let window_mode = keymap.children.iter().find(|n| n.key == "w").unwrap();
+        assert!(
+            window_mode
+                .children
+                .iter()
+                .any(|n| n.key == "$" && n.label.contains("rename session"))
+        );
+        assert!(
+            window_mode
+                .children
+                .iter()
+                .any(|n| n.key == "R" && n.label.contains("rename session"))
+        );
+        assert!(
+            window_mode
+                .children
+                .iter()
+                .any(|n| n.key == "," && n.label.contains("rename window"))
+        );
+
+        let session_menu = window_mode.children.iter().find(|n| n.key == "S").unwrap();
+        assert!(
+            session_menu
+                .children
+                .iter()
+                .any(|n| n.key == "$" && n.label.contains("rename session"))
+        );
+        assert!(
+            session_menu
+                .children
+                .iter()
+                .any(|n| n.key == "r" && n.label.contains("rename session"))
+        );
+        assert!(
+            session_menu
+                .children
+                .iter()
+                .any(|n| n.key == "," && n.label.contains("rename session"))
+        );
+        assert!(
+            session_menu
+                .children
+                .iter()
+                .any(|n| n.key == "S" && n.label.contains("save sessions"))
+        );
+        assert!(
+            session_menu
+                .children
+                .iter()
+                .any(|n| n.key == "R" && n.label.contains("restore sessions"))
+        );
+        assert!(
+            session_menu
+                .children
+                .iter()
+                .any(|n| n.key == "x" && n.label.contains("kill window"))
+        );
+        assert!(
+            session_menu
+                .children
+                .iter()
+                .any(|n| n.key == "X" && n.label.contains("kill other windows"))
+        );
+        assert!(
+            window_mode
+                .children
+                .iter()
+                .any(|n| n.key == "X" && n.label.contains("kill other windows"))
         );
     }
 }

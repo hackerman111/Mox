@@ -63,6 +63,10 @@ enum Commands {
         /// Tmux socket name (-L)
         #[arg(short, long)]
         socket: Option<String>,
+
+        /// Initial view mode (all, sessions, windows)
+        #[arg(short, long, default_value = "all")]
+        view: String,
     },
 
     /// Create a new AI agent window and jump to it
@@ -198,8 +202,15 @@ fn main() -> ExitCode {
                 return ExitCode::FAILURE;
             }
         }
-        Commands::Nav { socket } => {
-            if let Err(e) = mox::nav::run_navigator(socket.as_deref()) {
+        Commands::Nav { socket, view } => {
+            let initial_view = match mox::nav::NavView::parse(&view) {
+                Ok(v) => v,
+                Err(e) => {
+                    eprintln!("Error in navigator: {e}");
+                    return ExitCode::FAILURE;
+                }
+            };
+            if let Err(e) = mox::nav::run_navigator_with_view(socket.as_deref(), initial_view) {
                 eprintln!("Error in navigator: {e}");
                 return ExitCode::FAILURE;
             }

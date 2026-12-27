@@ -1,5 +1,8 @@
 use mox::nav::model::{PaneInfo, SessionInfo, TreeItem, WindowInfo};
-use mox::nav::ui::{format_kill_command, format_rename_command, format_switch_command};
+use mox::nav::ui::{
+    format_kill_command, format_kill_other_windows_command, format_new_session_command,
+    format_new_window_command, format_rename_command, format_switch_command,
+};
 
 #[test]
 fn test_switch_command_generation() {
@@ -90,12 +93,25 @@ fn test_kill_and_rename_command_generation() {
     assert_eq!(format_kill_command(&item_pane), "kill-pane -t %3");
 
     assert_eq!(
+        format_kill_other_windows_command(&item_sess).as_deref(),
+        Some("kill-window -a -t $1:")
+    );
+    assert_eq!(
+        format_kill_other_windows_command(&item_win).as_deref(),
+        Some("kill-window -a -t @2")
+    );
+    assert_eq!(
+        format_kill_other_windows_command(&item_pane).as_deref(),
+        Some("kill-window -a -t @2")
+    );
+
+    assert_eq!(
         format_rename_command(&item_sess, "dev").as_deref(),
-        Some("rename-session -t $1 'dev'")
+        Some("rename-session -t $1 -- 'dev'")
     );
     assert_eq!(
         format_rename_command(&item_win, "work").as_deref(),
-        Some("rename-window -t @2 'work'")
+        Some("rename-window -t @2 -- 'work'")
     );
     assert_eq!(
         format_rename_command(&item_pane, "name").as_deref(),
@@ -105,4 +121,10 @@ fn test_kill_and_rename_command_generation() {
         format_rename_command(&item_pane, "it's mine").as_deref(),
         Some("select-pane -t %3 -T 'it'\\''s mine'")
     );
+    assert_eq!(format_new_session_command("dev"), "new-session -d -s 'dev'");
+    assert_eq!(
+        format_new_session_command("it's dev"),
+        "new-session -d -s 'it'\\''s dev'"
+    );
+    assert_eq!(format_new_window_command("$1"), "new-window -d -t $1");
 }

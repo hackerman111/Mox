@@ -45,18 +45,37 @@ pub fn format_kill_command(item: &TreeItem) -> String {
     }
 }
 
+/// Generates the tmux command string to kill all other windows in the session.
+pub fn format_kill_other_windows_command(item: &TreeItem) -> Option<String> {
+    match item {
+        TreeItem::Session(s) => Some(format!("kill-window -a -t {}:", s.id)),
+        TreeItem::Window { window, .. } => Some(format!("kill-window -a -t {}", window.id)),
+        TreeItem::Pane { window, .. } => Some(format!("kill-window -a -t {}", window.id)),
+    }
+}
+
 /// Generates the tmux command string to rename a session, window, or pane title.
 pub fn format_rename_command(item: &TreeItem, new_name: &str) -> Option<String> {
     let clean_name = new_name.replace('\'', "'\\''");
     match item {
-        TreeItem::Session(s) => Some(format!("rename-session -t {} '{clean_name}'", s.id)),
+        TreeItem::Session(s) => Some(format!("rename-session -t {} -- '{clean_name}'", s.id)),
         TreeItem::Window { window, .. } => {
-            Some(format!("rename-window -t {} '{clean_name}'", window.id))
+            Some(format!("rename-window -t {} -- '{clean_name}'", window.id))
         }
         TreeItem::Pane { pane, .. } => {
             Some(format!("select-pane -t {} -T '{clean_name}'", pane.id))
         }
     }
+}
+
+/// Generates the tmux command string to create a new detached session.
+pub fn format_new_session_command(name: &str) -> String {
+    format!("new-session -d -s {}", crate::tmux::shell_quote(name))
+}
+
+/// Generates the tmux command string to create a new detached window in a session.
+pub fn format_new_window_command(session_id: &str) -> String {
+    format!("new-window -d -t {session_id}")
 }
 
 /// Executes a tmux command line for navigator actions.

@@ -75,6 +75,9 @@ pub fn run_which_key(prefix_str: &str, socket: Option<&str>) -> Result<(), Strin
                                 let _ = execute_tmux(socket, &["refresh-client", "-S"]);
                                 let _ = execute_shell_tmux(socket, cmd);
                                 break;
+                            } else if cmd.contains("command-prompt") {
+                                launch_after_menu(socket, cmd)?;
+                                break;
                             } else {
                                 let _ = execute_shell_tmux(socket, cmd);
                                 if current_node.sticky {
