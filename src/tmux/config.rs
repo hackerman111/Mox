@@ -249,223 +249,238 @@ fn generate_table_bindings(
 ) {
     let (inner, border) = popup_styles_for_theme(theme);
     for child in &node.children {
-        // Exit shortcuts: q, Escape, i, M-m
-        if child.key == "i" || child.key == "M-m" {
-            lines.push(format!(
-                "bind-key -T {table_name} {} {{ set-option key-table root ; refresh-client -S }}",
-                child.key
-            ));
-            continue;
-        }
+        for key in child.all_keys() {
+            // Exit shortcuts: q, Escape, i, M-m
+            if key == "i" || key == "M-m" {
+                lines.push(format!(
+                    "bind-key -T {table_name} {key} {{ set-option key-table root ; refresh-client -S }}"
+                ));
+                continue;
+            }
 
-        if (child.key == "q" || child.key == "Escape")
-            || (child.key == "Enter"
-                && matches!(
-                    child.action,
-                    Some(KeyAction::ExitModal) | Some(KeyAction::SwitchTable(_)) | None
-                ))
-        {
-            let cmd = match &child.action {
-                Some(KeyAction::ExitModal) => {
-                    "{ set-option key-table root ; refresh-client -S }".to_string()
-                }
-                Some(KeyAction::SwitchTable(target)) => {
-                    format!("{{ set-option key-table {target} ; refresh-client -S }}")
-                }
-                _ => "{ set-option key-table root ; refresh-client -S }".to_string(),
-            };
-            lines.push(format!("bind-key -T {table_name} {} {cmd}", child.key));
-            continue;
-        }
+            if (key == "q" || key == "Escape")
+                || (key == "Enter"
+                    && matches!(
+                        child.action,
+                        Some(KeyAction::ExitModal) | Some(KeyAction::SwitchTable(_)) | None
+                    ))
+            {
+                let cmd = match &child.action {
+                    Some(KeyAction::ExitModal) => {
+                        "{ set-option key-table root ; refresh-client -S }".to_string()
+                    }
+                    Some(KeyAction::SwitchTable(target)) => {
+                        format!("{{ set-option key-table {target} ; refresh-client -S }}")
+                    }
+                    _ => "{ set-option key-table root ; refresh-client -S }".to_string(),
+                };
+                lines.push(format!("bind-key -T {table_name} {key} {cmd}"));
+                continue;
+            }
 
-        if !child.children.is_empty() {
-            let subtable_name = format!("{table_name}_{}", child.key);
-            let prefix_arg = if node.key.is_empty() {
-                child.key.clone()
-            } else {
-                format!("{} {}", node.key, child.key)
-            };
-
-            let title = if child.sticky {
-                format!(" Mox: {} [STICKY] ", child.label)
-            } else {
-                format!(" Mox: {} ", child.label)
-            };
-
-            let (w, h) =
-                if child.key == "r" || child.key == "s" || child.key == "g" || child.key == "y" {
-                    (68, 11)
+            if !child.children.is_empty() {
+                let subtable_name = format!("{table_name}_{}", child.key);
+                let prefix_arg = if node.key.is_empty() {
+                    child.key.clone()
                 } else {
-                    (78, 14)
+                    format!("{} {}", node.key, child.key)
                 };
 
-            let which_key = format!(
-                "{} which-key --prefix {}",
-                super::shell_quote(bin_path),
-                super::shell_quote(&prefix_arg)
-            );
-            let popup_cmd = format!(
-                "display-popup -w {w} -h {h} -y S -b rounded -T \"{title}\" -s \"{inner}\" -S \"{border}\" -E {}",
-                super::quote(&which_key)
-            );
-
-            if child.sticky {
-                if child.key == "r" {
-                    // For sticky resize: switch table without blocking screen, popup available via ?
-                    lines.push(format!(
-                        "bind-key -T {table_name} {} {{ set-option key-table {subtable_name} ; refresh-client -S }}",
-                        child.key
-                    ));
+                let title = if child.sticky {
+                    format!(" Mox: {} [STICKY] ", child.label)
                 } else {
-                    // For sticky window mode (w): switch table and show compact which-key
-                    lines.push(format!(
-                        "bind-key -T {table_name} {} {{ set-option key-table {subtable_name} ; refresh-client -S ; {popup_cmd} }}",
-                        child.key
-                    ));
-                }
-            } else {
-                // Transient submenu
-                lines.push(format!(
-                    "bind-key -T {table_name} {} {{ switch-client -T {subtable_name} ; {popup_cmd} }}",
-                    child.key
-                ));
-            }
+                    format!(" Mox: {} ", child.label)
+                };
 
-            // Also generate sub-table bindings
-            generate_table_bindings(child, &subtable_name, bin_path, lines, theme);
-        } else if let Some(action) = &child.action {
-            match action {
-                KeyAction::Feature(action) => {
-                    let command = format!(
-                        "{} action {}",
-                        crate::tmux::shell_quote(bin_path),
-                        action.name()
-                    );
-                    lines.push(format!("bind-key -T {table_name} {} {{ set-option key-table root ; display-popup -E -w 85% -h 85% -b rounded -T \" Mox: {} \" -s \"{inner}\" -S \"{border}\" {} }}",child.key,action.label(),super::quote(&command)));
-                }
-                KeyAction::Tmux(cmd) => {
-                    let cmd = cmd.replace("{{bin_path}}", bin_path);
-                    if cmd.contains("choose-tree") {
+                let (w, h) = crate::ui::view::estimate_menu_size(child, 96);
+
+                let which_key = format!(
+                    "{} which-key --prefix {}",
+                    super::shell_quote(bin_path),
+                    super::shell_quote(&prefix_arg)
+                );
+                let popup_cmd = format!(
+                    "display-popup -w {w} -h {h} -y S -b rounded -T \"{title}\" -s \"{inner}\" -S \"{border}\" -E {}",
+                    super::quote(&which_key)
+                );
+
+                if child.sticky {
+                    if child.key == "r" {
+                        // For sticky resize: switch table without blocking screen, popup available via ?
                         lines.push(format!(
-                            "bind-key -T {table_name} {} {{ set-option key-table root ; refresh-client -S ; {cmd} }}",
-                            child.key
+                            "bind-key -T {table_name} {key} {{ set-option key-table {subtable_name} ; refresh-client -S }}"
                         ));
                     } else {
-                        lines.push(format!("bind-key -T {table_name} {} {cmd}", child.key));
+                        // For sticky window mode (w): switch table and show compact which-key
+                        lines.push(format!(
+                            "bind-key -T {table_name} {key} {{ set-option key-table {subtable_name} ; refresh-client -S ; {popup_cmd} }}"
+                        ));
+                    }
+                } else {
+                    // Transient submenu
+                    lines.push(format!(
+                        "bind-key -T {table_name} {key} {{ switch-client -T {subtable_name} ; {popup_cmd} }}"
+                    ));
+                }
+            } else if let Some(action) = &child.action {
+                match action {
+                    KeyAction::Feature(action) => {
+                        let command = format!(
+                            "{} action {}",
+                            crate::tmux::shell_quote(bin_path),
+                            action.name()
+                        );
+                        lines.push(format!(
+                            "bind-key -T {table_name} {key} {{ set-option key-table root ; display-popup -E -w 85% -h 85% -b rounded -T \" Mox: {} \" -s \"{inner}\" -S \"{border}\" {} }}",
+                            action.label(),
+                            super::quote(&command)
+                        ));
+                    }
+                    KeyAction::Tmux(cmd) => {
+                        let cmd = cmd.replace("{{bin_path}}", bin_path);
+                        if cmd.contains("choose-tree") {
+                            lines.push(format!(
+                                "bind-key -T {table_name} {key} {{ set-option key-table root ; refresh-client -S ; {cmd} }}"
+                            ));
+                        } else {
+                            lines.push(format!("bind-key -T {table_name} {key} {cmd}"));
+                        }
+                    }
+                    KeyAction::SwitchTable(target) => {
+                        lines.push(format!(
+                            "bind-key -T {table_name} {key} {{ set-option key-table {target} ; refresh-client -S }}"
+                        ));
+                    }
+                    KeyAction::Rename(target) => {
+                        let command = format!(
+                            "{} rename {}",
+                            super::shell_quote(bin_path),
+                            target.as_str()
+                        );
+                        lines.push(format!(
+                            "bind-key -T {table_name} {key} {{ set-option key-table root ; refresh-client -S ; display-popup -E -w 66 -h 10 -x C -y C -b rounded -T \" Mox: {} \" -s \"{inner}\" -S \"{border}\" {} }}",
+                            target.title(),
+                            super::quote(&command)
+                        ));
+                    }
+                    KeyAction::Confirm { prompt, command } => {
+                        let confirm_prompt = if prompt.trim_end().ends_with("(y/n)") {
+                            prompt.clone()
+                        } else {
+                            format!("{prompt} (y/n)")
+                        };
+                        lines.push(format!(
+                            "bind-key -T {table_name} {key} confirm-before -p \"{confirm_prompt}\" \"{command}\""
+                        ));
+                    }
+                    KeyAction::Flash(cfg) => {
+                        let command = crate::flash::build_flash_command(bin_path, cfg, None);
+                        lines.push(format!(
+                            "bind-key -T {table_name} {key} {{ set-option key-table root ; refresh-client -S ; run-shell -b {} }}",
+                            super::quote(&format!("{command} --launch-popup"))
+                        ));
+                    }
+                    KeyAction::Extract => {
+                        lines.push(format!(
+                            "bind-key -T {table_name} {key} {{ set-option key-table root ; refresh-client -S ; run-shell -b {} }}",
+                            super::quote(&format!("{} extract --launch-popup", super::shell_quote(bin_path)))
+                        ));
+                    }
+                    KeyAction::CopyMode => {
+                        lines.push(format!(
+                            "bind-key -T {table_name} {key} {{ set-option key-table root ; refresh-client -S ; copy-mode }}"
+                        ));
+                    }
+                    KeyAction::WhichKey => {
+                        let (w, h) = crate::ui::view::estimate_menu_size(node, 96);
+                        let command = if node.key.is_empty() {
+                            format!("{} which-key", super::shell_quote(bin_path))
+                        } else {
+                            format!(
+                                "{} which-key --prefix {}",
+                                super::shell_quote(bin_path),
+                                super::shell_quote(&node.key)
+                            )
+                        };
+                        let title = if node.key.is_empty() {
+                            " Mox: which-key ".to_string()
+                        } else {
+                            format!(" Mox: {} ", node.label)
+                        };
+                        lines.push(format!(
+                            "bind-key -T {table_name} {key} display-popup -w {w} -h {h} -y S -b rounded -T \"{title}\" -s \"{inner}\" -S \"{border}\" -E {}",
+                            super::quote(&command)
+                        ));
+                    }
+                    KeyAction::TeaTimer => {
+                        let command = format!("{} tea", super::shell_quote(bin_path));
+                        lines.push(format!(
+                            "bind-key -T {table_name} {key} display-popup -w 50 -h 10 -y C -b rounded -T \" Tea Timer \" -s \"{inner}\" -S \"{border}\" -E {}",
+                            super::quote(&command)
+                        ));
+                    }
+                    KeyAction::Navigator => {
+                        let command = format!("{} nav", super::shell_quote(bin_path));
+                        lines.push(format!(
+                            "bind-key -T {table_name} {key} {{ set-option key-table root ; refresh-client -S ; display-popup -w 90% -h 85% -b rounded -T \" Mox: Navigator \" -s \"{inner}\" -S \"{border}\" -E {} }}",
+                            super::quote(&command)
+                        ));
+                    }
+                    KeyAction::AgentToggle => {
+                        let command = format!("{} agent-toggle", super::shell_quote(bin_path));
+                        lines.push(format!(
+                            "bind-key -T {table_name} {key} run-shell {}",
+                            super::quote(&command)
+                        ));
+                    }
+                    KeyAction::AgentCreate => {
+                        let command = format!("{} agent-create", super::shell_quote(bin_path));
+                        lines.push(format!(
+                            "bind-key -T {table_name} {key} run-shell {}",
+                            super::quote(&command)
+                        ));
+                    }
+                    KeyAction::AppsPanel => {
+                        let command = format!("{} apps", super::shell_quote(bin_path));
+                        lines.push(format!(
+                            "bind-key -T {table_name} {key} {{ set-option key-table root ; refresh-client -S ; display-popup -E -w 85% -h 85% -b rounded -T \" Mox: Apps \" -s \"{inner}\" -S \"{border}\" {} }}",
+                            super::quote(&command)
+                        ));
+                    }
+                    KeyAction::FloaxToggle => {
+                        let command = format!("{} floax", super::shell_quote(bin_path));
+                        lines.push(format!(
+                            "bind-key -T {table_name} {key} {{ set-option key-table root ; refresh-client -S ; run-shell {} }}",
+                            super::quote(&command)
+                        ));
+                    }
+                    KeyAction::TrackToggle => {
+                        let command = format!("{} track switch", super::shell_quote(bin_path));
+                        lines.push(format!(
+                            "bind-key -T {table_name} {key} run-shell {}",
+                            super::quote(&command)
+                        ));
+                    }
+                    KeyAction::TrackCurrentToggle => {
+                        let command = format!("{} track toggle", super::shell_quote(bin_path));
+                        lines.push(format!(
+                            "bind-key -T {table_name} {key} run-shell {}",
+                            super::quote(&command)
+                        ));
+                    }
+                    KeyAction::ExitModal => {
+                        lines.push(format!(
+                            "bind-key -T {table_name} {key} {{ set-option key-table root ; refresh-client -S }}"
+                        ));
                     }
                 }
-                KeyAction::SwitchTable(target) => {
-                    lines.push(format!(
-                        "bind-key -T {table_name} {} {{ set-option key-table {target} ; refresh-client -S }}",
-                        child.key
-                    ));
-                }
-                KeyAction::Confirm { prompt, command } => {
-                    lines.push(format!(
-                        "bind-key -T {table_name} {} confirm-before -p \"{prompt}\" \"{command}\"",
-                        child.key
-                    ));
-                }
-                KeyAction::Flash(cfg) => {
-                    let command = crate::flash::build_flash_command(bin_path, cfg, None);
-                    lines.push(format!(
-                        "bind-key -T {table_name} {} {{ set-option key-table root ; refresh-client -S ; run-shell -b {} }}",
-                        child.key,
-                        super::quote(&format!("{command} --launch-popup"))
-                    ));
-                }
-                KeyAction::Extract => {
-                    lines.push(format!(
-                        "bind-key -T {table_name} {} {{ set-option key-table root ; refresh-client -S ; run-shell -b {} }}",
-                        child.key,
-                        super::quote(&format!("{} extract --launch-popup", super::shell_quote(bin_path)))
-                    ));
-                }
-                KeyAction::CopyMode => {
-                    lines.push(format!(
-                        "bind-key -T {table_name} {} {{ set-option key-table root ; refresh-client -S ; copy-mode }}",
-                        child.key
-                    ));
-                }
-                KeyAction::WhichKey => {
-                    let command = format!("{} which-key", super::shell_quote(bin_path));
-                    lines.push(format!(
-                        "bind-key -T {table_name} {} display-popup -w 82 -h 15 -y S -b rounded -T \" Mox: which-key \" -s \"{inner}\" -S \"{border}\" -E {}",
-                        child.key,
-                        super::quote(&command)
-                    ));
-                }
-                KeyAction::TeaTimer => {
-                    let command = format!("{} tea", super::shell_quote(bin_path));
-                    lines.push(format!(
-                        "bind-key -T {table_name} {} display-popup -w 50 -h 10 -y C -b rounded -T \" Tea Timer \" -s \"{inner}\" -S \"{border}\" -E {}",
-                        child.key,
-                        super::quote(&command)
-                    ));
-                }
-                KeyAction::Navigator => {
-                    let command = format!("{} nav", super::shell_quote(bin_path));
-                    lines.push(format!(
-                        "bind-key -T {table_name} {} {{ set-option key-table root ; refresh-client -S ; display-popup -w 90% -h 85% -b rounded -T \" Mox: Navigator \" -s \"{inner}\" -S \"{border}\" -E {} }}",
-                        child.key,
-                        super::quote(&command)
-                    ));
-                }
-                KeyAction::AgentToggle => {
-                    let command = format!("{} agent-toggle", super::shell_quote(bin_path));
-                    lines.push(format!(
-                        "bind-key -T {table_name} {} run-shell {}",
-                        child.key,
-                        super::quote(&command)
-                    ));
-                }
-                KeyAction::AgentCreate => {
-                    let command = format!("{} agent-create", super::shell_quote(bin_path));
-                    lines.push(format!(
-                        "bind-key -T {table_name} {} run-shell {}",
-                        child.key,
-                        super::quote(&command)
-                    ));
-                }
-                KeyAction::AppsPanel => {
-                    let command = format!("{} apps", super::shell_quote(bin_path));
-                    lines.push(format!(
-                        "bind-key -T {table_name} {} {{ set-option key-table root ; refresh-client -S ; display-popup -E -w 85% -h 85% -b rounded -T \" Mox: Apps \" -s \"{inner}\" -S \"{border}\" {} }}",
-                        child.key,
-                        super::quote(&command)
-                    ));
-                }
-                KeyAction::FloaxToggle => {
-                    let command = format!("{} floax", super::shell_quote(bin_path));
-                    lines.push(format!(
-                        "bind-key -T {table_name} {} {{ set-option key-table root ; refresh-client -S ; run-shell {} }}",
-                        child.key,
-                        super::quote(&command)
-                    ));
-                }
-                KeyAction::TrackToggle => {
-                    let command = format!("{} track switch", super::shell_quote(bin_path));
-                    lines.push(format!(
-                        "bind-key -T {table_name} {} run-shell {}",
-                        child.key,
-                        super::quote(&command)
-                    ));
-                }
-                KeyAction::TrackCurrentToggle => {
-                    let command = format!("{} track toggle", super::shell_quote(bin_path));
-                    lines.push(format!(
-                        "bind-key -T {table_name} {} run-shell {}",
-                        child.key,
-                        super::quote(&command)
-                    ));
-                }
-                KeyAction::ExitModal => {
-                    lines.push(format!(
-                        "bind-key -T {table_name} {} {{ set-option key-table root ; refresh-client -S }}",
-                        child.key
-                    ));
-                }
             }
+        }
+
+        // Generate the canonical sub-table once per branch node (not once per alias).
+        if !child.children.is_empty() {
+            let subtable_name = format!("{table_name}_{}", child.key);
+            generate_table_bindings(child, &subtable_name, bin_path, lines, theme);
         }
     }
 }

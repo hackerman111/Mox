@@ -336,3 +336,61 @@ fn test_render_navigator_does_not_clear_entire_screen() {
         "should render session name"
     );
 }
+
+#[test]
+fn test_render_rename_box_with_rounded_frame_and_selection() {
+    use mox::keymap::RenameTarget;
+    use mox::ui::prompt::render_rename_box;
+
+    let theme = Theme::nord();
+    let mut buf = Vec::new();
+    render_rename_box(
+        &mut buf,
+        RenameTarget::Window,
+        "editor",
+        "editor",
+        6,
+        true,
+        None,
+        64,
+        8,
+        &theme,
+    )
+    .expect("render_rename_box must succeed");
+    let out = String::from_utf8_lossy(&buf);
+
+    assert!(out.contains("◆ WINDOW"), "missing scope badge: {out}");
+    assert!(out.contains("current: "), "missing current label: {out}");
+    assert!(out.contains("editor"), "missing prefilled name: {out}");
+    assert!(
+        out.contains('╭') && out.contains('╯'),
+        "missing rounded box: {out}"
+    );
+    assert!(
+        out.contains("[type] replace  [←/→] edit  [Enter] save  [Esc] cancel"),
+        "selected-all hints truncated: {out}"
+    );
+
+    // Error state shows inline error text and editing hints
+    let mut buf_err = Vec::new();
+    render_rename_box(
+        &mut buf_err,
+        RenameTarget::Session,
+        "main",
+        "",
+        0,
+        false,
+        Some("Name cannot be empty"),
+        64,
+        8,
+        &theme,
+    )
+    .expect("render_rename_box error state must succeed");
+    let out_err = String::from_utf8_lossy(&buf_err);
+    assert!(out_err.contains("◆ SESSION"));
+    assert!(out_err.contains("Name cannot be empty"));
+    assert!(
+        out_err.contains("[Enter] save  [Ctrl+u] clear  [Ctrl+w] word  [Esc] cancel"),
+        "editing hints truncated: {out_err}"
+    );
+}

@@ -7,4 +7,4 @@ pub mod defaults;
 pub mod types;
 
 pub use defaults::build_default_keymap;
-pub use types::{KeyAction, KeyNode};
+pub use types::{KeyAction, KeyNode, RenameTarget};

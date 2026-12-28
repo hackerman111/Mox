@@ -362,3 +362,18 @@ fn test_capture_preserves_rows_and_columns_and_jump_keeps_selection() {
     .unwrap();
     assert_eq!(cursor, "4,1,2");
 }
+
+#[test]
+fn test_launch_tmux_after_popup_executes_tmux_command() {
+    let Some(server) = TmuxTestServer::new("mox-launch-tmux-popup-test") else {
+        eprintln!("tmux unavailable, skipping launch_tmux_after_popup test");
+        return;
+    };
+    let socket = Some(server.socket.as_str());
+    mox::tmux::launch_tmux_after_popup(socket, "rename-window -- 'via-popup'")
+        .expect("launch_tmux_after_popup failed");
+    std::thread::sleep(std::time::Duration::from_millis(150));
+    let name = execute_tmux(socket, &["display-message", "-p", "#{window_name}"])
+        .expect("display-message failed");
+    assert_eq!(name, "via-popup");
+}

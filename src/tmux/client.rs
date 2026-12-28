@@ -101,6 +101,20 @@ pub fn launch_after_popup(socket: Option<&str>, command: &str) -> Result<(), Str
     .map(|_| ())
 }
 
+/// Closes the active popup and runs a tmux command (e.g. `command-prompt`) via `source-file -`.
+pub fn launch_tmux_after_popup(socket: Option<&str>, command: &str) -> Result<(), String> {
+    execute_tmux(socket, &["set-option", "key-table", "root"])?;
+    let mut tmux = "tmux".to_owned();
+    if let Some(socket) = socket {
+        tmux.push_str(&format!(" -L {}", shell_quote(socket)));
+    }
+    let shell_cmd = format!(
+        "{tmux} display-popup -C; printf '%s\\n' {} | {tmux} source-file -",
+        shell_quote(command)
+    );
+    execute_tmux(socket, &["run-shell", "-b", &shell_cmd]).map(|_| ())
+}
+
 pub fn preview_capture(socket: Option<&str>, pane: &str) -> Result<String, String> {
     let mut command = Command::new("tmux");
     if let Some(socket) = socket {

@@ -58,6 +58,20 @@ enum Commands {
     /// Launch the built-in Gongfu Cha tea timer
     Tea,
 
+    /// Launch the styled interactive rename popup for a window or session
+    Rename {
+        /// Target type ("window" or "session")
+        kind: String,
+
+        /// Optional tmux target id (e.g. "@1" or "$0")
+        #[arg(short, long)]
+        target: Option<String>,
+
+        /// Tmux socket name (-L)
+        #[arg(short, long)]
+        socket: Option<String>,
+    },
+
     /// Launch the unified Vim-like fuzzy tree navigator
     Nav {
         /// Tmux socket name (-L)
@@ -199,6 +213,22 @@ fn main() -> ExitCode {
         Commands::Tea => {
             if let Err(e) = run_tea_timer() {
                 eprintln!("Error in tea timer: {e}");
+                return ExitCode::FAILURE;
+            }
+        }
+        Commands::Rename {
+            kind,
+            target,
+            socket,
+        } => {
+            let Some(rename_target) = mox::keymap::RenameTarget::parse(&kind) else {
+                eprintln!("Unknown rename target '{kind}' (expected 'window' or 'session')");
+                return ExitCode::FAILURE;
+            };
+            if let Err(e) =
+                mox::ui::prompt::run_rename(socket.as_deref(), rename_target, target.as_deref())
+            {
+                eprintln!("Error in rename: {e}");
                 return ExitCode::FAILURE;
             }
         }

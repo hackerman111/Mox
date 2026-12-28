@@ -1,7 +1,7 @@
 //! Interactive event loop and action dispatching for the which-key popup.
 
 use super::view::{prompt_confirm_with_theme, render_menu_with_theme};
-use crate::keymap::{KeyAction, KeyNode, build_default_keymap};
+use crate::keymap::{KeyAction, build_default_keymap};
 use crate::tmux::execute_tmux;
 use crate::tui::RawModeGuard;
 use crate::ui::theme::Theme;
@@ -13,11 +13,11 @@ pub fn run_which_key(prefix_str: &str, socket: Option<&str>) -> Result<(), Strin
     let root = build_default_keymap();
     let prefix_tokens: Vec<&str> = prefix_str.split_whitespace().collect();
 
-    let initial_node = root.resolve_path(&prefix_tokens).unwrap_or(&root);
+    let (mut history_stack, mut current_node) = root
+        .resolve_path_with_ancestors(&prefix_tokens)
+        .unwrap_or_else(|| (Vec::new(), &root));
 
     let _guard = RawModeGuard::new()?;
-    let mut current_node = initial_node;
-    let mut history_stack: Vec<&KeyNode> = Vec::new();
     let mut status_message: Option<String> = None;
 
     loop {
@@ -54,6 +54,14 @@ pub fn run_which_key(prefix_str: &str, socket: Option<&str>) -> Result<(), Strin
                 _ => continue,
             };
 
+            // Escape / Backspace (and q inside submenus) step back to the parent menu
+            if (key_str == "Escape" || key_str == "Backspace" || key_str == "q")
+                && let Some(prev) = history_stack.pop()
+            {
+                current_node = prev;
+                continue;
+            }
+
             // Look up key in children
             if let Some(child) = current_node.find_child(&key_str) {
                 if !child.children.is_empty() {
@@ -76,7 +84,7 @@ pub fn run_which_key(prefix_str: &str, socket: Option<&str>) -> Result<(), Strin
                                 let _ = execute_shell_tmux(socket, cmd);
                                 break;
                             } else if cmd.contains("command-prompt") {
-                                launch_after_menu(socket, cmd)?;
+                                crate::tmux::launch_tmux_after_popup(socket, cmd)?;
                                 break;
                             } else {
                                 let _ = execute_shell_tmux(socket, cmd);
@@ -93,8 +101,33 @@ pub fn run_which_key(prefix_str: &str, socket: Option<&str>) -> Result<(), Strin
                             let _ = execute_tmux(socket, &["refresh-client", "-S"]);
                             break;
                         }
+                        KeyAction::Rename(target) => {
+                            let bin = std::env::current_exe().map_err(|e| e.to_string())?;
+                            let color = crate::ui::status::tmux_color;
+                            let inner = format!("fg={},bg={}", color(theme.fg), color(theme.bg));
+                            let border = format!("fg={},bg=default", color(theme.info));
+                            let mut cmd = format!(
+                                "{} rename {}",
+                                crate::tmux::shell_quote(&bin.to_string_lossy()),
+                                target.as_str()
+                            );
+                            if let Some(socket) = socket {
+                                cmd.push_str(&format!(
+                                    " --socket {}",
+                                    crate::tmux::shell_quote(socket)
+                                ));
+                            }
+                            let popup_cmd = format!(
+                                "display-popup -E -w 66 -h 10 -x C -y C -b rounded -T \" Mox: {} \" -s \"{inner}\" -S \"{border}\" {}",
+                                target.title(),
+                                crate::tmux::quote(&cmd)
+                            );
+                            crate::tmux::launch_tmux_after_popup(socket, &popup_cmd)?;
+                            break;
+                        }
                         KeyAction::Confirm { prompt, command } => {
-                            if prompt_confirm_with_theme(prompt, &theme)? {
+                            let expanded = expand_confirm_prompt(prompt, socket);
+                            if prompt_confirm_with_theme(&expanded, &theme)? {
                                 let _ = execute_shell_tmux(socket, command);
                                 if current_node.sticky {
                                     status_message = Some(format!("Confirmed: {}", command));
@@ -203,21 +236,29 @@ pub fn run_which_key(prefix_str: &str, socket: Option<&str>) -> Result<(), Strin
                         }
                     }
                 }
-            } else {
-                // If not matched, handle Esc/q/Backspace for navigation
-                if key_str == "Escape" || key_str == "q" || key_str == "Backspace" {
-                    if let Some(prev) = history_stack.pop() {
-                        current_node = prev;
-                        continue;
-                    } else {
-                        break;
-                    }
-                }
+            } else if key_str == "Escape" || key_str == "q" || key_str == "Backspace" {
+                let _ = execute_tmux(socket, &["set-option", "key-table", "root"]);
+                let _ = execute_tmux(socket, &["refresh-client", "-S"]);
+                break;
             }
         }
     }
 
     Ok(())
+}
+
+fn expand_confirm_prompt(prompt: &str, socket: Option<&str>) -> String {
+    if !prompt.contains("#W") && !prompt.contains("#S") {
+        return prompt.to_string();
+    }
+    let Ok(info) = execute_tmux(
+        socket,
+        &["display-message", "-p", "#{window_name}\t#{session_name}"],
+    ) else {
+        return prompt.to_string();
+    };
+    let (win, sess) = info.split_once('\t').unwrap_or((info.as_str(), ""));
+    prompt.replace("#W", win).replace("#S", sess)
 }
 
 fn execute_shell_tmux(socket: Option<&str>, cmd_str: &str) -> Result<(), String> {

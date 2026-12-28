@@ -234,6 +234,7 @@ pub fn dispatch(action: &KeyAction, socket: Option<&str>) -> Result<(), String> 
         KeyAction::SwitchTable(table) => {
             execute_tmux(socket, &["switch-client", "-T", table]).map(|_| ())
         }
+        KeyAction::Rename(target) => crate::ui::prompt::run_rename(socket, *target, None),
         KeyAction::ExitModal => execute_tmux(socket, &["switch-client", "-T", "root"]).map(|_| ()),
     }
 }
